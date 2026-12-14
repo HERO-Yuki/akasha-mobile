@@ -1,7 +1,7 @@
 /**
  * Akasha — クラウド参照 音声プレイヤー（iOS / Expo）
  *
- * - Dropbox /podcast を参照（App_036 AudioInbox 運用準拠）
+ * - Dropbox /Library/podcast を参照（App_036 AudioInbox 運用準拠）
  * - Inbox / アーカイブ / お気に入り ビュー（trash は非表示）
  * - 聴き終えたら自動でアーカイブへ移動（失敗しても保留キューに積んで自動再試行）
  * - 一覧の左右スワイプで仕分け。左＝送り出す（浅い／深いで2段）、右＝ひとつ戻す
@@ -65,7 +65,7 @@ const DEEP = 140;     // これを超えたら深い側が発動
 
 type Tone = 'normal' | 'fav' | 'danger';
 interface SwipeAction {
-  dest: string;             // 移動先ディレクトリ（'' は /podcast 直下＝Inbox）
+  dest: string;             // 移動先ディレクトリ（'' は /Library/podcast 直下＝Inbox）
   view: Track['view'];      // 移動後に属するビュー
   label: string;            // スワイプ中に出す行き先
   done: string;             // 完了トーストの文言
@@ -810,7 +810,7 @@ export default function App() {
         <StatusBar barStyle="light-content" />
         <Text style={s.logo}>Akasha</Text>
         <Text style={s.connectDesc}>
-          Dropbox の /podcast にある音声を{'\n'}ストリーミング再生します
+          Dropbox の /Library/podcast にある音声を{'\n'}ストリーミング再生します
         </Text>
         <Pressable style={press(s.btn)} disabled={!request} onPress={() => promptAsync()}>
           <Text style={s.btnText}>Dropbox に接続</Text>

@@ -4,7 +4,7 @@
  * DROPBOX_APP_KEY:
  *   https://www.dropbox.com/developers/apps で作成したアプリの App key を貼る。
  *   - Choose an API: Scoped access
- *   - Type of access: Full Dropbox（/podcast を参照するため）
+ *   - Type of access: Full Dropbox（/Library/podcast を参照するため）
  *   - Permissions タブで以下を有効化して Submit:
  *       account_info.read / files.metadata.read / files.content.read / files.content.write
  *   - Settings タブ > OAuth 2 > Redirect URIs に `akasha://oauth` を追加
@@ -12,7 +12,10 @@
 export const DROPBOX_APP_KEY = 'dheoqv7fl2o2tt8';
 
 /** Dropbox 上の音声ルート（App_036 AudioInbox と同じ運用） */
-export const PODCAST_ROOT = '/podcast';
+export const PODCAST_ROOT = '/Library/podcast';
+
+/** 移す前の場所。端末に残る再生位置などを新しい場所へ読み替えるために使う */
+export const OLD_PODCAST_ROOT = '/podcast';
 
 /** 仕分けフォルダ名（PODCAST_ROOT 直下）。App_036 互換のため既定は archives / trash */
 export const ARCHIVE_DIR = 'archives';

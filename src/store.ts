@@ -3,6 +3,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Track } from './dropbox';
+import { OLD_PODCAST_ROOT, PODCAST_ROOT } from './config';
 
 const KEY = 'akasha.v1';
 /** 一覧は再生位置とは別キーに置く。位置は再生中ずっと書き続けるので、一覧を道連れにしない */
@@ -84,6 +85,12 @@ export async function loadDB(): Promise<DB> {
       cache.migrations.autoArchiveResetV032 = true;
       persist();
     }
+    // フォルダを移したので、場所をキーにしている記録を新しい場所へ読み替える（一度だけ）
+    if (!cache.migrations.podcastToLibrary) {
+      relocate(cache);
+      cache.migrations.podcastToLibrary = true;
+      persist();
+    }
   } catch {
     cache = {
       positions: {},
@@ -92,6 +99,20 @@ export async function loadDB(): Promise<DB> {
     };
   }
   return cache;
+}
+
+/** 旧フォルダ配下の path_lower を新フォルダ配下に置き換える。配下でなければそのまま */
+function relocatedPath(pathLower: string): string {
+  const from = `${OLD_PODCAST_ROOT.toLowerCase()}/`;
+  if (!pathLower.startsWith(from)) return pathLower;
+  return `${PODCAST_ROOT.toLowerCase()}/${pathLower.slice(from.length)}`;
+}
+
+function relocate(db: DB): void {
+  db.positions = Object.fromEntries(
+    Object.entries(db.positions).map(([k, v]) => [relocatedPath(k), v]),
+  );
+  db.pending = db.pending.map((p) => ({ ...p, pathLower: relocatedPath(p.pathLower) }));
 }
 
 export function persist(): void {

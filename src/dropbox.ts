@@ -235,7 +235,7 @@ interface ListFolderResult {
   has_more: boolean;
 }
 
-/** /podcast 以下を再帰的に列挙して Track に変換（trash は呼び出し側で非表示） */
+/** PODCAST_ROOT 以下を再帰的に列挙して Track に変換（trash は呼び出し側で非表示） */
 export async function listPodcast(): Promise<Track[]> {
   const tracks: Track[] = [];
   let result = await rpc<ListFolderResult>('files/list_folder', {
@@ -255,7 +255,7 @@ export async function listPodcast(): Promise<Track[]> {
         name: e.name,
         pathLower: e.path_lower,
         pathDisplay: e.path_display,
-        folder: parts.slice(2, -1).join('/') || '(直下)',
+        folder: parts.slice(PODCAST_ROOT.split('/').length, -1).join('/') || '(直下)',
         view: classify(e.path_lower),
         size: e.size ?? 0,
         serverModified: e.server_modified ?? '',

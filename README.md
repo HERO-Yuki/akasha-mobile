@@ -1,6 +1,6 @@
 # Akasha Mobile (iOS)
 
-Dropbox の `/podcast` を参照するポッドキャスト風音声プレイヤー。
+Dropbox の `/Library/podcast` を参照するポッドキャスト風音声プレイヤー。
 **0円運用**（無料Apple ID + Sideloadly、7日ごと再署名）を前提にした構成です。
 
 ## 機能
