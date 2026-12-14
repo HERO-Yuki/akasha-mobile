@@ -162,6 +162,9 @@ export async function loadTrackCache(): Promise<TrackCache | null> {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed.tracks) || typeof parsed.at !== 'number') return null;
+    // フォルダを移す前の一覧は、再生も仕分けも失敗するので使わない
+    const old = `${OLD_PODCAST_ROOT.toLowerCase()}/`;
+    if (parsed.tracks.some((t: Track) => t.pathLower?.startsWith(old))) return null;
     return { at: parsed.at, tracks: parsed.tracks };
   } catch {
     return null;
