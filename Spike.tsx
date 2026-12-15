@@ -4,9 +4,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, SafeAreaView } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Directory, File } from 'expo-file-system';
+import { Directory } from 'expo-file-system';
 import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from 'expo-audio';
-import { makeBookmark, resolveBookmark } from './modules/akasha-bookmark';
+import { makeBookmark, resolveBookmark, listDirectory, materialize, makeDirectory, moveItem } from './modules/akasha-bookmark';
 
 type SlotId = 'dropbox' | 'onedrive';
 type Saved = { name: string; uri: string; bookmark?: string };
@@ -40,26 +40,17 @@ export default function Spike() {
   };
 
   const list = useCallback(
-    (slot: SlotId, uri: string, label: string) => {
-      try {
-        const dir = new Directory(uri);
-        const out: Entry[] = [];
-        for (const it of dir.list() as any[]) {
-          const isDir = it instanceof Directory;
-          let size: number | undefined;
-          if (!isDir) {
-            try { size = (it as File).size ?? undefined; } catch { /* 取れなくてもよい */ }
-          }
-          out.push({ uri: it.uri, name: it.name, isDir, size });
-        }
-        out.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
-        setEntries((e) => ({ ...e, [slot]: out }));
-        log(`[${slot}] ${label}: 一覧OK ${out.length}件`);
-        return true;
-      } catch (e) {
-        log(`[${slot}] ${label}: 一覧NG ${msg(e)}`);
+    async (slot: SlotId, uri: string, label: string) => {
+      const r = await listDirectory(uri);
+      if (r.error || !r.entries) {
+        log(`[${slot}] ${label}: 一覧NG ${r.error}`);
         return false;
       }
+      const out: Entry[] = r.entries.map((e) => ({ uri: e.uri, name: e.name, isDir: e.isDir, size: e.size >= 0 ? e.size : undefined }));
+      out.sort((x, y) => Number(y.isDir) - Number(x.isDir) || x.name.localeCompare(y.name));
+      setEntries((e) => ({ ...e, [slot]: out }));
+      log(`[${slot}] ${label}: 一覧OK ${out.length}件`);
+      return true;
     },
     [log],
   );
@@ -111,9 +102,12 @@ export default function Spike() {
     }
   };
 
-  const play = (uri: string, name: string) => {
+  const play = async (uri: string, name: string) => {
     log(`再生開始要求: ${name}`);
     playT0.current = Date.now();
+    const m = await materialize(uri); // クラウドだけのファイルは、ここで端末に降ろしてから鳴らす
+    if (m.error) log(`実体化NG ${m.error}（そのまま再生を試す）`);
+    else log(`実体化OK ${m.size}B ${Date.now() - playT0.current}ms`);
     setSrc(uri);
   };
   useEffect(() => {
@@ -130,36 +124,27 @@ export default function Spike() {
 
   const readTest = async (slot: SlotId, e: Entry) => {
     const t0 = Date.now();
-    try {
-      const f: any = new File(e.uri);
-      const bytes: Uint8Array = await f.bytes();
-      log(`[${slot}] 読み取りOK ${e.name} ${bytes.length}B ${Date.now() - t0}ms`);
-    } catch (err) {
-      log(`[${slot}] 読み取りNG ${e.name} ${msg(err)}`);
-    }
+    const m = await materialize(e.uri);
+    if (m.error) log(`[${slot}] 読み取りNG ${e.name} ${m.error}`);
+    else log(`[${slot}] 読み取りOK ${e.name} ${m.size}B ${Date.now() - t0}ms`);
   };
 
   // 往復の移動テスト：選んだフォルダ直下に _akasha_spike を作り、そこへ移動→すぐ元の場所に戻す。削除はしない。
   const moveTest = async (slot: SlotId, e: Entry) => {
     const root = roots[slot];
     if (!root) return log(`[${slot}] 先にフォルダを開き直してください`);
-    try {
-      const rd = new Directory(root);
-      const sub = new Directory(rd, '_akasha_spike');
-      try { sub.create(); log(`[${slot}] _akasha_spike を作成`); } catch { log(`[${slot}] _akasha_spike は既にある`); }
-      const f = new File(e.uri);
-      const origDir = new Directory(e.uri.replace(/\/[^/]+\/?$/, '/'));
-      const t0 = Date.now();
-      await (f as any).move(sub);
-      log(`[${slot}] 移動OK→_akasha_spike ${e.name} ${Date.now() - t0}ms`);
-      const moved = new File(sub, e.name);
-      log(`[${slot}] 移動先に存在=${moved.exists}`);
-      await (moved as any).move(origDir);
-      log(`[${slot}] 元の場所へ戻したOK`);
-      list(slot, root, '移動テスト後');
-    } catch (err) {
-      log(`[${slot}] 移動NG ${msg(err)}`);
-    }
+    const origDir = e.uri.replace(/[^/]+\/?$/, '');
+    const mk = await makeDirectory(root, '_akasha_spike');
+    if (mk.error || !mk.uri) return log(`[${slot}] _akasha_spike 作成NG ${mk.error}`);
+    log(`[${slot}] _akasha_spike OK`);
+    const t0 = Date.now();
+    const a = await moveItem(e.uri, mk.uri);
+    if (a.error || !a.uri) return log(`[${slot}] 移動NG ${a.error}`);
+    log(`[${slot}] 移動OK→_akasha_spike ${e.name} ${Date.now() - t0}ms`);
+    const b = await moveItem(a.uri, origDir);
+    if (b.error) return log(`[${slot}] 戻しNG ${b.error}（_akasha_spike の中にあります）`);
+    log(`[${slot}] 元の場所へ戻したOK`);
+    list(slot, root, '移動テスト後');
   };
 
   const open = (slot: SlotId, uri: string, name: string) => {
