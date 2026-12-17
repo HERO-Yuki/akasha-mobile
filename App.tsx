@@ -10,9 +10,9 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, AppState, FlatList, Modal, PanResponder,
+  ActivityIndicator, Alert, Animated, AppState, FlatList, Keyboard, Modal, PanResponder,
   Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet,
-  Text, View, ViewStyle,
+  Text, TextInput, View, ViewStyle,
 } from 'react-native';
 import type { PanResponderInstance } from 'react-native';
 import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from 'expo-audio';
@@ -23,6 +23,7 @@ import {
   DROPBOX_APP_KEY, LISTENED_RATIO, ARCHIVE_DIR, FAVORITES_DIR, TRASH_DIR,
 } from './src/config';
 import { C } from './src/theme';
+import { matchesTitle } from './src/search';
 import {
   DISCOVERY, Track, MovedMeta, listPodcast, getTemporaryLink, moveToDir, moveToPath,
   moveToTrash, saveTokens, hasRefreshToken, clearTokens, migrateKeychainAccessibility,
@@ -217,6 +218,7 @@ function SwipeableRow({
       onPanResponderTerminationRequest: () => false,
       onShouldBlockNativeResponder: () => true,
       onPanResponderGrant: (_e, g) => {
+        Keyboard.dismiss();
         originRef.current = g.dx;
         setDragging(true);
         onActiveRef.current(true);
@@ -480,7 +482,8 @@ export default function App() {
   }, [flushPending, reload, showToast]);
 
   const sortKey: SortKey = db?.settings.sort?.[view] ?? 'new';
-  const visible = useMemo(() => {
+  const [query, setQuery] = useState('');
+  const tabTracks = useMemo(() => {
     const list = tracks.filter((t) => t.view === view);
     const byTime = (a: Track, b: Track) =>
       (a.serverModified || '').localeCompare(b.serverModified || '');
@@ -489,6 +492,10 @@ export default function App() {
     if (sortKey === 'name') return list.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
     return list.sort((a, b) => byTime(b, a));
   }, [tracks, view, sortKey]);
+  const visible = useMemo(() => {
+    if (!query.trim()) return tabTracks;
+    return tabTracks.filter((track) => matchesTitle(track.name, query));
+  }, [tabTracks, query]);
   const counts = useMemo(() => {
     const c = { inbox: 0, archive: 0, favorite: 0 };
     for (const t of tracks) if (t.view !== 'trash') c[t.view as ViewName]++;
@@ -618,6 +625,15 @@ export default function App() {
     },
     [player],
   );
+
+  function playFromTab(track: Track) {
+    const index = tabTracks.indexOf(track);
+    if (index < 0) {
+      showToast('再生する曲が現在のタブにありません');
+      return;
+    }
+    return playTrack(track, tabTracks, index);
+  }
 
   const step = useCallback(
     (delta: number) => {
@@ -887,6 +903,7 @@ export default function App() {
       <View style={s.tabs}>
         <ScrollView
           horizontal
+          keyboardShouldPersistTaps="handled"
           showsHorizontalScrollIndicator={false}
           style={s.tabsScroll}
           contentContainerStyle={s.tabsScrollInner}
@@ -915,6 +932,23 @@ export default function App() {
         <Pressable style={press(s.gearBtn, { opacity: 0.6 })} onPress={() => setSettingsOpen(true)} hitSlop={8}>
           <Text style={s.signout}>設定</Text>
         </Pressable>
+      </View>
+
+      <View style={s.searchRow}>
+        <TextInput
+          style={s.searchInput}
+          placeholder="タイトルを検索"
+          placeholderTextColor={C.dim}
+          value={query}
+          onChangeText={setQuery}
+          autoCorrect={false}
+          autoCapitalize="none"
+        />
+        {query.length > 0 && (
+          <Pressable accessibilityRole="button" accessibilityLabel="検索をクリア" onPress={() => setQuery('')}>
+            <Text style={s.clearSearch}>×</Text>
+          </Pressable>
+        )}
       </View>
 
       {bulkJob && (
@@ -1008,6 +1042,8 @@ export default function App() {
       {/* list */}
       <FlatList
         data={visible}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         keyExtractor={(t) => t.pathLower}
         scrollEnabled={!swiping}
         refreshControl={
@@ -1017,12 +1053,14 @@ export default function App() {
           loading ? null : (
             <Text style={s.empty}>
               {/* 取れていないだけなのに「空です」と言うと、消えたと誤解される */}
-              {error && listAt === null ? '一覧をまだ取得できていません。\n引き下げて再読み込みしてください。' : emptyText[view]}
+              {error && listAt === null
+                ? '一覧をまだ取得できていません。\n引き下げて再読み込みしてください。'
+                : query.trim() ? `「${query}」に当たるタイトルはありません。` : emptyText[view]}
             </Text>
           )
         }
         contentContainerStyle={{ paddingBottom: 180 }}
-        renderItem={({ item, index }) => {
+        renderItem={({ item }) => {
           const rec = db.positions[item.pathLower];
           const isCur = current?.pathLower === item.pathLower;
           const isPreparing = preparing === item.pathLower;
@@ -1037,7 +1075,7 @@ export default function App() {
                   [s.row, isCur && s.rowCurrent] as ViewStyle[],
                   { backgroundColor: C.hover },
                 )}
-                onPress={() => playTrack(item, visible, index)}
+                onPress={() => playFromTab(item)}
               >
                 <View style={[s.rowProgress, { width: `${pctOf(item) * 100}%` }]} />
                 <View style={{ flex: 1, minWidth: 0 }}>
@@ -1120,7 +1158,7 @@ export default function App() {
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
               if (!current) {
-                if (visible.length) playTrack(visible[0], visible, 0);
+                if (visible.length) playFromTab(visible[0]);
                 return;
               }
               if (status.playing) player.pause(); else player.play();
@@ -1342,6 +1380,12 @@ const s = StyleSheet.create({
   connectDesc: { color: C.dim, textAlign: 'center', lineHeight: 22 },
   warn: { color: C.danger, fontSize: 12, marginTop: 8 },
   signout: { color: C.faint, fontSize: 12 },
+  searchRow: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: C.elev1,
+    marginHorizontal: 12, marginBottom: 8, borderRadius: 10,
+  },
+  searchInput: { flex: 1, color: C.text, paddingHorizontal: 12, paddingVertical: 10 },
+  clearSearch: { color: C.dim, fontSize: 20, paddingHorizontal: 14, paddingVertical: 6 },
   tabs: {
     flexDirection: 'row', alignItems: 'center',
     paddingLeft: 14, paddingRight: 6, paddingTop: 6, paddingBottom: 8,
